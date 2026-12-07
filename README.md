@@ -1,0 +1,103 @@
+# Sankaku Fiz — APK dari nol (Flutter)
+
+Penampil post Sankaku versi Fiz, dibangun dari nol di Flutter.
+Bukan edit APK Sankaku ori (v4.29 rc103, React Native) dan tidak
+memakai kodenya. API yang dipakai adalah API publik
+`sankakuapi.com` (tamu anonim, tanpa kunci API).
+
+## Fitur v0.1.0
+
+1. **Tanpa AI Companion, Plus, dan Premium** — tidak dibuat sama sekali.
+2. **Menu utama 3 tab**: Untuk Kamu, Jelajahi, Mengikuti.
+   Mengikuti isinya post dari tag yang diikuti. Login DITUNDA,
+   jadi untuk sekarang daftar tag disimpan di HP (lokal).
+   Struktur kode (`FollowStore` + kerangka `AccountFollowStore`)
+   sudah siap nyambung ke akun saat login ditambahkan nanti.
+3. **Grid bisa diatur 2–6 kolom** (chip "Kolom" + drawer Pengaturan).
+4. **Badge di preview**: video ada badge VIDEO + durasi kecil
+   (hanya kalau API mengirim durasi — tidak pernah dikarang),
+   GIF ada badge GIF.
+5. **Viewer geser kiri/kanan**: foto tampil preview dulu, foto
+   besar baru dimuat saat sudah digeser ke foto itu. Video tidak
+   dimuat sama sekali sampai tombol Play ditekan.
+6. **Tekan lama video di grid**: jendela preview diperbesar yang
+   memutar potongan videonya (muted, loop).
+7. **Cek Pembaruan** (drawer): cek `version.json` di GitHub,
+   fallback ke GitHub Releases API. Sama polanya seperti Suara ASMR.
+8. Tampilan Browse meniru APK ori: header oranye, background gelap,
+   kolom cari "Enter tags...", Trending tags, grid 2 kolom default,
+   UI Bahasa Indonesia.
+
+## Yang belum ada (sengaja ditunda)
+
+- Login Sankaku (access_token + refresh_token + MFA/OTP).
+  Setelah login masuk: favorit, vote, dan tab Mengikuti narik
+  dari akun (bukan lokal lagi).
+- Autocomplete tag (API publik tidak menyediakannya).
+
+## Build & rilis (GitHub Actions)
+
+Build lokal di VM biasanya gagal (Gradle daemon tidak bisa
+komunikasi loopback), jadi build lewat GitHub Actions.
+
+### Langkah Fiz (sekali saja)
+
+1. Buat repo baru di GitHub: **`Hafiz543/sankaku-app`**
+   (boleh privat; tapi kalau mau Cek Pembaruan jalan tanpa login,
+   repo harus PUBLIK seperti Suara ASMR — `version.json` dan
+   Releases API harus bisa dibaca tanpa login).
+2. Push kode ini ke repo (Muse yang mengurus upload lewat API).
+3. File `.github/workflows/build-apk.yml` TIDAK bisa dibuat/diubah
+   lewat API (403) — tambah file itu lewat web GitHub, isinya ada
+   di `~/workspace/sankaku-app/.github/workflows/build-apk.yml`
+   (juga disiapkan salinannya di `~/workspace/sankaku-build-apk-workflow.yml`).
+4. Tiap push ke `main` → Actions build APK release (arm64) →
+   unduh artifact `sankaku-fiz-release-apk` → install di HP.
+
+### Kunci release — supaya update tanpa uninstall
+
+Supaya update bisa install di atas versi lama tanpa uninstall,
+SEMUA build release harus ditandatangani keystore yang SAMA.
+Sekali saja di awal (di laptop/VM, butuh JDK):
+
+```sh
+keytool -genkeypair -v -keystore sankaku-release.keystore \
+  -alias sankaku-fiz -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 sankaku-release.keystore  # simpan hasilnya
+```
+
+Lalu di repo GitHub → Settings → Secrets → Actions, buat 4 secret:
+
+- `SANKAKU_KEYSTORE_BASE64` = hasil base64 di atas
+- `SANKAKU_KEYSTORE_PASSWORD` = password keystore
+- `SANKAKU_KEY_ALIAS` = `sankaku-fiz`
+- `SANKAKU_KEY_PASSWORD` = password key
+
+File keystore TIDAK PERNAH masuk repo (sudah di `.gitignore`).
+Kalau secret belum ada, build tetap jalan memakai kunci debug —
+tapi update berikutnya bisa "nabrak" (Android menolak install)
+dan Fiz harus uninstall dulu. Jadi buat keystore SEBELUM install
+pertama yang mau dipakai jangka panjang.
+
+### Rilis versi baru
+
+1. Naikkan `version:` di `pubspec.yaml` (mis. `0.2.0+2`).
+2. Samakan `kAppVersion`/`kAppBuildNumber` di
+   `lib/services/update_checker.dart`.
+3. Perbarui `version.json` di root repo (field `version`, `build`,
+   `changelog`).
+4. Push → Actions build → buat Release dengan tag `v0.2.0` →
+   APK baru bisa diunduh; aplikasi lama mendeteksinya lewat
+   Cek Pembaruan.
+
+## Tes lokal
+
+```sh
+flutter pub get
+flutter analyze   # harus 0 masalah
+flutter test      # harus lolos semua
+```
+
+Build APK lokal (`flutter build apk --release`) biasanya gagal di
+VM ini (Gradle daemon loopback) — itu keterbatasan VM, bukan kode;
+build yang sah adalah lewat GitHub Actions di atas.

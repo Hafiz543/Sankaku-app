@@ -1,0 +1,34 @@
+name: sankaku_app
+description: "Penampil post Sankaku versi Fiz, dibangun dari nol (tanpa AI Companion, Plus, Premium)."
+# Proyek pribadi, jangan dipublikasikan ke pub.dev / Play Store.
+publish_to: 'none'
+
+# Versi pertama. kAppVersion/kAppBuildNumber di
+# lib/services/update_checker.dart HARUS sama dengan ini.
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  # HTTP untuk API publik sankakuapi.com.
+  http: ^1.2.2
+  # Gambar preview di-cache supaya grid tidak unduh ulang tiap scroll.
+  cached_network_image: ^3.4.1
+  # Pemutar video (hanya jalan setelah tombol Play ditekan).
+  video_player: ^2.9.5
+  # Penyimpanan lokal: tag yang diikuti, kolom grid, filter rating.
+  shared_preferences: ^2.5.3
+  # Buka halaman unduhan GitHub saat ada pembaruan.
+  url_launcher: ^6.3.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true

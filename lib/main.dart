@@ -12,7 +12,10 @@ Future<void> main() async {
   final settings = await AppSettings.create();
   final followStore = await LocalFollowStore.create();
   runApp(SankakuApp(
-    api: SankakuApi(),
+    // Proxy dibaca dari setelan setiap kali dipakai (bukan sekali
+    // saat start), supaya perubahan URL Proxy di drawer langsung
+    // berlaku tanpa restart aplikasi.
+    api: SankakuApi(proxyUrlProvider: () => settings.proxyUrl),
     followStore: followStore,
     settings: settings,
   ));

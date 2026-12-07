@@ -5,6 +5,40 @@ Bukan edit APK Sankaku ori (v4.29 rc103, React Native) dan tidak
 memakai kodenya. API yang dipakai adalah API publik
 `sankakuapi.com` (tamu anonim, tanpa kunci API).
 
+## Fitur v0.2.0 (baru)
+
+9. **Jalur fallback API** — masalah yang terbukti di HP Fiz
+   (2026-12-08): APK gagal memuat, `SocketException: Failed host
+   lookup: 'sankakuapi.com'` walau VPN sudah nyala (DNS sistem HP
+   ke-blok ISP, sedangkan browser Brave di HP yang sama bisa
+   resolve host itu karena pakai DNS sendiri). Sekarang `SankakuApi`
+   mencoba host berurutan: `sankakuapi.com` → `i.sankakuapi.com`
+   → `capi-v2.sankakucomplex.com` (yang terakhir ini belum
+   terverifikasi dari VM — di sini balas 403, jadi hanya dicoba
+   dan dilewati kalau gagal) → proxy Cloudflare Worker kalau URL-nya
+   diisi di Pengaturan. Pesan error membedakan gagal DNS (tampil
+   saran VPN / isi URL Proxy + daftar host yang sudah dicoba)
+   dari gagal lain. Media (preview/sample/video) juga dilewatkan
+   proxy yang sama kalau proxy diisi; unduhan file asli tetap
+   dibuka di browser (browser punya DNS sendiri).
+
+10. **Panel Filter** seperti APK ori — dibuka dari tombol corong
+    di header Browse, header oranye dengan CLEAR / APPLY.
+    - Order By (Date / Skor tertinggi / Acak), Date (All time /
+      Hari ini / Minggu ini / Bulan ini / Tahun ini), Rating,
+      Threshold (skor minimum), Hide posts in books, Size
+      (Kecil <1000px / Sedang 1000–2000px / Besar >2000px),
+      File Type (Gambar/Video/GIF), Favorited by, Uploader.
+    - Semua itu disaring **client-side** dari post yang sudah
+      dimuat — KECUALI Favorited by yang dikirim **server-side**
+      sebagai tag `fav:<username>` (sintaks terverifikasi: server
+      membalas error `snackbar_account_is_private` untuk akun
+      privat, bukan "tag tidak dikenal").
+    - Recommended dan Voted by tampil **nonaktif** dengan label
+      "butuh login" — tidak dipalsukan, karena butuh data server.
+    - Filter tersimpan di HP dan dipakai saat feed dimuat ulang;
+      CLEAR mengembalikan semua ke default (rating kembali "Aman").
+
 ## Fitur v0.1.0
 
 1. **Tanpa AI Companion, Plus, dan Premium** — tidak dibuat sama sekali.
@@ -32,8 +66,29 @@ memakai kodenya. API yang dipakai adalah API publik
 
 - Login Sankaku (access_token + refresh_token + MFA/OTP).
   Setelah login masuk: favorit, vote, dan tab Mengikuti narik
-  dari akun (bukan lokal lagi).
+  dari akun (bukan lokal lagi). Recommended / Voted by di panel
+  Filter juga baru bisa jalan setelah login.
 - Autocomplete tag (API publik tidak menyediakannya).
+- Fallback proxy hanya jalan kalau Fiz men-deploy Worker-nya
+  (lihat di bawah) dan menempel URL-nya di Pengaturan APK.
+  Tanpa Worker, fallback berhenti di 3 host langsung.
+
+## Proxy Cloudflare Worker (opsional, untuk DNS ke-blok)
+
+File `proxy/worker.js` adalah Worker yang meneruskan `/posts`
+dan `/media?u=...` ke host Sankaku (gratis, tanpa wrangler):
+
+1. Buka https://dash.cloudflare.com → Workers & Pages →
+   Create → Worker.
+2. Hapus kode contoh, tempel seluruh isi `proxy/worker.js`, Deploy.
+3. Salin URL Worker-nya, mis.
+   `https://sankaku-proxy.NAMA.workers.dev`.
+4. Di APK: buka drawer (menu hamburger) → "URL Proxy" → tempel
+   URL itu → Simpan. APK akan memakai proxy ini sebagai fallback
+   terakhir (setelah 3 host langsung gagal), untuk API dan media.
+
+Catatan: Worker tidak punya kunci/token. Yang lewat Worker hanya
+request GET publik (tamu anonim) — tidak ada data akun.
 
 ## Build & rilis (GitHub Actions)
 

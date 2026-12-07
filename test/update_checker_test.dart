@@ -15,15 +15,15 @@ void main() {
     final checker = UpdateChecker(fetchJson: (url) async {
       expect(url, contains('version.json'));
       return {
-        'version': '0.2.0',
-        'build': 2,
+        'version': '0.3.0',
+        'build': 3,
         'changelog': 'Fitur baru.',
       };
     });
     final result = await checker.check();
     expect(result.status, UpdateCheckStatus.available);
     expect(result.hasUpdate, isTrue);
-    expect(result.latestVersion.toString(), '0.2.0');
+    expect(result.latestVersion.toString(), '0.3.0');
     expect(result.changelog, 'Fitur baru.');
   });
 

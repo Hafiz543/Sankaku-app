@@ -4,10 +4,10 @@ import 'package:http/http.dart' as http;
 
 /// Versi aplikasi saat ini.
 ///
-/// HARUS sama dengan `version:` di pubspec.yaml (0.1.0+1).
+/// HARUS sama dengan `version:` di pubspec.yaml (0.2.0+2).
 /// Kalau pubspec di-bump, ubah juga dua konstanta ini.
-const String kAppVersion = '0.1.0';
-const int kAppBuildNumber = 1;
+const String kAppVersion = '0.2.0';
+const int kAppBuildNumber = 2;
 
 /// Repo GitHub yang disarankan untuk aplikasi ini.
 /// Fiz perlu membuat repo ini (lihat README) dan mengunggah

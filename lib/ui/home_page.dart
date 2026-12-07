@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
@@ -5,8 +7,10 @@ import 'package:video_player/video_player.dart';
 import '../models/post.dart';
 import '../services/api.dart';
 import '../services/follow_store.dart';
+import '../services/post_filter.dart';
 import '../services/settings_store.dart';
 import '../services/update_checker.dart';
+import 'filter_page.dart';
 import 'post_card.dart';
 import 'viewer_page.dart';
 
@@ -40,6 +44,7 @@ class _HomePageState extends State<HomePage>
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _followController = TextEditingController();
+  late final TextEditingController _proxyController;
 
   List<SankakuPost> _forYouPosts = [];
   List<SankakuPost> _explorePosts = [];
@@ -52,10 +57,16 @@ class _HomePageState extends State<HomePage>
   bool _forYouHasMore = true;
   bool _exploreHasMore = true;
   String? _error;
+  SankakuApiException? _apiError;
 
   String _searchTags = '';
-  String _sort = 'terbaru'; // 'terbaru' atau 'skor'
+  PostFilter _filter = const PostFilter();
   String? _followingFilter; // null = semua tag yang diikuti
+
+  /// Seed pengacakan untuk urutan 'acak': hanya berubah saat filter
+  /// diterapkan / feed dimuat ulang, supaya urutan tidak berubah
+  /// sendiri di setiap rebuild.
+  int _randomSeed = 0;
 
   int get _columns => widget.settings.gridColumns;
   String get _ratingFilter => widget.settings.ratingFilter;
@@ -63,6 +74,9 @@ class _HomePageState extends State<HomePage>
   @override
   void initState() {
     super.initState();
+    _filter = widget.settings.postFilter;
+    _proxyController =
+        TextEditingController(text: widget.settings.proxyUrl);
     _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(_onTabChanged);
     _scrollController.addListener(_onScroll);
@@ -77,6 +91,7 @@ class _HomePageState extends State<HomePage>
     _scrollController.dispose();
     _searchController.dispose();
     _followController.dispose();
+    _proxyController.dispose();
     super.dispose();
   }
 
@@ -101,11 +116,32 @@ class _HomePageState extends State<HomePage>
   }
 
   List<SankakuPost> _visible(List<SankakuPost> posts) {
-    var list = posts.where((p) => postMatchesRating(p, _ratingFilter)).toList();
-    if (_sort == 'skor') {
-      list.sort((a, b) => b.totalScore.compareTo(a.totalScore));
+    return applyPostFilter(
+      posts,
+      _filter,
+      ratingFilter: _ratingFilter,
+      random: Random(_randomSeed),
+    );
+  }
+
+  /// Tag pencarian efektif untuk API: tag dari kolom cari +
+  /// `fav:<username>` dari Filter (server-side), dipisah spasi.
+  String get _effectiveTags {
+    final parts = <String>[];
+    if (_searchTags.trim().isNotEmpty) parts.add(_searchTags.trim());
+    final extra = _filter.extraApiTags;
+    if (extra.isNotEmpty) parts.add(extra);
+    return parts.join(' ');
+  }
+
+  void _setError(Object e) {
+    if (e is SankakuApiException) {
+      _error = e.message;
+      _apiError = e;
+    } else {
+      _error = e.toString();
+      _apiError = null;
     }
-    return list;
   }
 
   Future<void> _loadForYou({bool refresh = false}) async {
@@ -113,9 +149,11 @@ class _HomePageState extends State<HomePage>
     setState(() {
       _loading = true;
       _error = null;
+      _apiError = null;
       if (refresh) {
         _forYouPage = 1;
         _forYouHasMore = true;
+        _randomSeed = DateTime.now().millisecondsSinceEpoch;
       }
     });
     try {
@@ -131,7 +169,7 @@ class _HomePageState extends State<HomePage>
         _forYouPage++;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _setError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -142,14 +180,16 @@ class _HomePageState extends State<HomePage>
     setState(() {
       _loading = true;
       _error = null;
+      _apiError = null;
       if (refresh) {
         _explorePage = 1;
         _exploreHasMore = true;
+        _randomSeed = DateTime.now().millisecondsSinceEpoch;
       }
     });
     try {
       final posts = await widget.api.fetchPosts(
-        tags: _searchTags,
+        tags: _effectiveTags,
         page: _explorePage,
       );
       if (!mounted) return;
@@ -163,7 +203,7 @@ class _HomePageState extends State<HomePage>
         _explorePage++;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _setError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -182,12 +222,13 @@ class _HomePageState extends State<HomePage>
     setState(() {
       _loading = true;
       _error = null;
+      _apiError = null;
     });
     try {
       final posts = await widget.api.fetchFollowing(_followedTags);
       if (mounted) setState(() => _followingPosts = posts);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) setState(() => _setError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -198,6 +239,32 @@ class _HomePageState extends State<HomePage>
     setState(() => _searchTags = clean);
     _tabController.animateTo(1);
     _loadExplore(refresh: true);
+  }
+
+  /// Buka panel Filter. Hasilnya (filter baru + rating baru) disimpan
+  /// lalu feed dimuat ulang dengan filter itu.
+  Future<void> _openFilter() async {
+    final result = await Navigator.of(context).push<(PostFilter, String)>(
+      MaterialPageRoute(
+        builder: (context) => FilterPage(
+          initialFilter: _filter,
+          initialRating: _ratingFilter,
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    final (newFilter, newRating) = result;
+    await widget.settings.setPostFilter(newFilter);
+    await widget.settings.setRatingFilter(newRating);
+    setState(() {
+      _filter = newFilter;
+      _randomSeed = DateTime.now().millisecondsSinceEpoch;
+    });
+    if (_tabController.index == 1) {
+      _loadExplore(refresh: true);
+    } else {
+      setState(() {});
+    }
   }
 
   Future<void> _followTag(String tag) async {
@@ -242,6 +309,14 @@ class _HomePageState extends State<HomePage>
         backgroundColor: const Color(0xFFFF8C00),
         title: const Text('Browse'),
         actions: [
+          IconButton(
+            icon: Icon(
+              Icons.tune,
+              color: _filter.isDefault ? Colors.white : Colors.yellow,
+            ),
+            tooltip: 'Filter',
+            onPressed: _openFilter,
+          ),
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Muat ulang',
@@ -406,15 +481,23 @@ class _HomePageState extends State<HomePage>
             const Text('Urut: ',
                 style: TextStyle(color: Colors.white70, fontSize: 12)),
             for (final entry in {
-              'terbaru': 'Terbaru',
-              'skor': 'Skor tertinggi',
+              'date': 'Terbaru',
+              'score': 'Skor tertinggi',
             }.entries)
               Padding(
                 padding: const EdgeInsets.only(right: 4),
                 child: ChoiceChip(
                   label: Text(entry.value),
-                  selected: _sort == entry.key,
-                  onSelected: (_) => setState(() => _sort = entry.key),
+                  selected: _filter.orderBy == entry.key,
+                  onSelected: (_) async {
+                    final next = _filter.copyWith(orderBy: entry.key);
+                    await widget.settings.setPostFilter(next);
+                    setState(() {
+                      _filter = next;
+                      _randomSeed =
+                          DateTime.now().millisecondsSinceEpoch;
+                    });
+                  },
                 ),
               ),
             const SizedBox(width: 12),
@@ -514,6 +597,7 @@ class _HomePageState extends State<HomePage>
   Widget _buildGrid() {
     final posts = _currentPosts;
     if (_error != null && posts.isEmpty) {
+      final apiError = _apiError;
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -527,6 +611,38 @@ class _HomePageState extends State<HomePage>
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: Colors.white70),
               ),
+              // Kasus HP Fiz: DNS gagal (Failed host lookup) walau VPN
+              // nyala. Jelaskan apa yang dicoba + apa yang bisa dilakukan,
+              // bukan sekadar "coba lagi".
+              if (apiError != null && apiError.isDnsFailure) ...[
+                const SizedBox(height: 8),
+                const Text(
+                  'DNS sankakuapi.com tidak bisa di-resolve di HP ini '
+                  '(kemungkinan diblokir ISP). Coba: nyalakan VPN, lalu '
+                  'isi URL Proxy Cloudflare Worker di menu drawer → '
+                  'URL Proxy (lihat README cara deploy-nya).',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+              ],
+              if (apiError != null && apiError.triedHosts.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Sudah dicoba: ${apiError.triedHosts.join(', ')}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: Colors.white38, fontSize: 11),
+                ),
+              ],
+              if (apiError != null && apiError.detail.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  apiError.detail,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: Colors.white38, fontSize: 11),
+                ),
+              ],
               const SizedBox(height: 12),
               ElevatedButton(
                 onPressed: () {
@@ -577,6 +693,7 @@ class _HomePageState extends State<HomePage>
           final post = posts[i];
           return PostCard(
             post: post,
+            mediaUrl: widget.api.mediaUrl,
             onOpen: () => _openViewer(posts, i),
             onPeek: post.isVideo ? () => _showVideoPeek(post) : null,
           );
@@ -592,6 +709,7 @@ class _HomePageState extends State<HomePage>
           posts: posts,
           initialIndex: index,
           followStore: widget.followStore,
+          mediaUrl: widget.api.mediaUrl,
           onTagSearch: (tag) {
             _searchController.text = tag;
             _search(tag);
@@ -606,7 +724,8 @@ class _HomePageState extends State<HomePage>
   void _showVideoPeek(SankakuPost post) {
     showDialog(
       context: context,
-      builder: (context) => _VideoPeekDialog(post: post),
+      builder: (context) =>
+          _VideoPeekDialog(post: post, mediaUrl: widget.api.mediaUrl),
     );
   }
 
@@ -646,6 +765,69 @@ class _HomePageState extends State<HomePage>
                         .setGridColumns(_columns + 1);
                     setState(() {});
                   },
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'URL Proxy (opsional)',
+                  style: TextStyle(color: Colors.white),
+                ),
+                const Text(
+                  'URL Cloudflare Worker (lihat proxy/worker.js). '
+                  'Dipakai sebagai fallback kalau host API langsung '
+                  'tidak bisa di-resolve (kasus DNS ke-blok di HP). '
+                  'Kosongkan untuk tidak memakai proxy.',
+                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _proxyController,
+                        style: const TextStyle(
+                            color: Colors.white, fontSize: 13),
+                        decoration: const InputDecoration(
+                          hintText:
+                              'https://sankaku-proxy.NAMA.workers.dev',
+                          hintStyle: TextStyle(
+                              color: Colors.white38, fontSize: 12),
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    ElevatedButton(
+                      onPressed: () async {
+                        await widget.settings
+                            .setProxyUrl(_proxyController.text);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('URL Proxy disimpan.'),
+                            ),
+                          );
+                        }
+                        // Proxy berubah: muat ulang feed tab aktif.
+                        if (_tabController.index == 0) {
+                          _loadForYou(refresh: true);
+                        } else if (_tabController.index == 1) {
+                          _loadExplore(refresh: true);
+                        } else {
+                          _loadFollowing();
+                        }
+                      },
+                      child: const Text('Simpan'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -734,8 +916,11 @@ class _HomePageState extends State<HomePage>
 /// Video diputar muted + loop. Controller dibuat di sini (saat dialog
 /// dibuka) dan dibuang saat dialog ditutup — tidak ada preload.
 class _VideoPeekDialog extends StatefulWidget {
-  const _VideoPeekDialog({required this.post});
+  const _VideoPeekDialog({required this.post, required this.mediaUrl});
   final SankakuPost post;
+
+  /// Pemeta URL media (lewat proxy kalau proxy diisi).
+  final String Function(String) mediaUrl;
 
   @override
   State<_VideoPeekDialog> createState() => _VideoPeekDialogState();
@@ -753,9 +938,10 @@ class _VideoPeekDialogState extends State<_VideoPeekDialog> {
   }
 
   Future<void> _init() async {
-    final url = widget.post.sampleUrl.isNotEmpty
+    final rawUrl = widget.post.sampleUrl.isNotEmpty
         ? widget.post.sampleUrl
         : widget.post.fileUrl;
+    final url = widget.mediaUrl(rawUrl);
     final controller = VideoPlayerController.networkUrl(Uri.parse(url));
     _controller = controller;
     try {

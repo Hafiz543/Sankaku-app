@@ -21,12 +21,17 @@ class ViewerPage extends StatefulWidget {
     required this.initialIndex,
     required this.followStore,
     required this.onTagSearch,
+    this.mediaUrl,
   });
 
   final List<SankakuPost> posts;
   final int initialIndex;
   final FollowStore followStore;
   final void Function(String tag) onTagSearch;
+
+  /// Pemeta URL media (lewat proxy kalau proxy diisi).
+  /// null = pakai URL asli apa adanya.
+  final String Function(String)? mediaUrl;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
@@ -100,6 +105,7 @@ class _ViewerPageState extends State<ViewerPage> {
                 return _ViewerPostPage(
                   post: p,
                   isActive: i == _index,
+                  mediaUrl: widget.mediaUrl,
                 );
               },
             ),
@@ -213,9 +219,19 @@ class _ViewerPageState extends State<ViewerPage> {
 /// Satu halaman viewer. [isActive] = halaman sedang dibuka.
 /// Foto besar / video HANYA dimuat saat aktif.
 class _ViewerPostPage extends StatefulWidget {
-  const _ViewerPostPage({required this.post, required this.isActive});
+  const _ViewerPostPage({
+    required this.post,
+    required this.isActive,
+    this.mediaUrl,
+  });
   final SankakuPost post;
   final bool isActive;
+
+  /// Pemeta URL media (lewat proxy kalau proxy diisi).
+  final String Function(String)? mediaUrl;
+
+  String _url(String raw) =>
+      mediaUrl != null ? mediaUrl!(raw) : raw;
 
   @override
   State<_ViewerPostPage> createState() => _ViewerPostPageState();
@@ -254,9 +270,10 @@ class _ViewerPostPageState extends State<_ViewerPostPage> {
   Future<void> _playVideo() async {
     // Video BARU dibuat controller-nya di sini (setelah Play ditekan),
     // jadi sebelum itu tidak ada byte video yang diunduh.
-    final url = widget.post.sampleUrl.isNotEmpty
+    final rawUrl = widget.post.sampleUrl.isNotEmpty
         ? widget.post.sampleUrl
         : widget.post.fileUrl;
+    final url = widget._url(rawUrl);
     final controller = VideoPlayerController.networkUrl(Uri.parse(url));
     _videoController = controller;
     await controller.initialize();
@@ -296,7 +313,7 @@ class _ViewerPostPageState extends State<_ViewerPostPage> {
           children: [
             // Preview dulu (sudah di-cache dari grid).
             CachedNetworkImage(
-              imageUrl: post.previewUrl,
+              imageUrl: widget._url(post.previewUrl),
               fit: BoxFit.contain,
               placeholder: (context, url) => const CircularProgressIndicator(
                 color: Colors.orange,
@@ -307,7 +324,7 @@ class _ViewerPostPageState extends State<_ViewerPostPage> {
             // Foto besar hanya saat halaman aktif.
             if (_loadFull)
               Image.network(
-                post.sampleUrl,
+                widget._url(post.sampleUrl),
                 fit: BoxFit.contain,
                 loadingBuilder: (context, child, progress) {
                   // Selama foto besar dimuat, preview tetap tampil
@@ -333,7 +350,7 @@ class _ViewerPostPageState extends State<_ViewerPostPage> {
           alignment: Alignment.center,
           children: [
             CachedNetworkImage(
-              imageUrl: post.previewUrl,
+              imageUrl: widget._url(post.previewUrl),
               fit: BoxFit.contain,
               placeholder: (context, url) => const CircularProgressIndicator(
                 color: Colors.orange,

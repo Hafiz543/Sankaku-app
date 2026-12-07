@@ -17,20 +17,27 @@ class PostCard extends StatelessWidget {
     required this.post,
     required this.onOpen,
     this.onPeek,
+    this.mediaUrl,
   });
 
   final SankakuPost post;
   final VoidCallback onOpen;
   final VoidCallback? onPeek;
 
+  /// Pemeta URL media (lewat proxy kalau proxy diisi).
+  /// null = pakai URL asli apa adanya.
+  final String Function(String)? mediaUrl;
+
   @override
   Widget build(BuildContext context) {
     final duration = formatDuration(post.durationSeconds);
+    final previewUrl =
+        mediaUrl != null ? mediaUrl!(post.previewUrl) : post.previewUrl;
     final card = Stack(
       fit: StackFit.expand,
       children: [
         CachedNetworkImage(
-          imageUrl: post.previewUrl,
+          imageUrl: previewUrl,
           fit: BoxFit.cover,
           placeholder: (context, url) => Container(
             color: Colors.grey[850],

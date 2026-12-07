@@ -79,6 +79,8 @@ class SankakuPost {
     required this.authorName,
     this.durationSeconds,
     this.createdAtSeconds,
+    this.inVisiblePool = false,
+    this.hasChildren = false,
   });
 
   factory SankakuPost.fromJson(Map<String, dynamic> json) {
@@ -143,6 +145,10 @@ class SankakuPost {
       authorName: authorName,
       durationSeconds: duration,
       createdAtSeconds: createdAt,
+      // "Hide posts in books" (Filter): post yang masuk pool/buku
+      // (in_visible_pool) atau punya turunan (has_children).
+      inVisiblePool: json['in_visible_pool'] == true,
+      hasChildren: json['has_children'] == true,
     );
   }
 
@@ -161,6 +167,14 @@ class SankakuPost {
   final String authorName;
   final int? durationSeconds;
   final int? createdAtSeconds;
+
+  /// true kalau post ini masuk pool/buku yang terlihat
+  /// (field JSON `in_visible_pool`).
+  final bool inVisiblePool;
+
+  /// true kalau post ini punya post turunan
+  /// (field JSON `has_children`).
+  final bool hasChildren;
 
   bool get isVideo =>
       fileType.startsWith('video/') ||

@@ -64,13 +64,16 @@ jobs:
         # SANKAKU_KEYSTORE_BASE64 (+ 3 secret password di bawah).
         # Kalau secret belum ada, langkah ini dilewati dan build memakai
         # kunci debug (bisa install, tapi update berikutnya bisa "nabrak").
-        if: ${{ secrets.SANKAKU_KEYSTORE_BASE64 != '' }}
+        # CATATAN: secrets TIDAK boleh dipakai di `if:` (GitHub menolak
+        # workflow-nya langsung, "Unrecognized named-value: 'secrets'"),
+        # jadi cek kosongnya dilakukan di dalam script run.
         env:
           KEYSTORE_B64: ${{ secrets.SANKAKU_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.SANKAKU_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.SANKAKU_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.SANKAKU_KEY_PASSWORD }}
         run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "No keystore secret, using debug signing"; exit 0; fi
           echo "$KEYSTORE_B64" | base64 -d > android/app/sankaku-release.keystore
           cat > android/keystore.properties <<EOF
           storeFile=sankaku-release.keystore
